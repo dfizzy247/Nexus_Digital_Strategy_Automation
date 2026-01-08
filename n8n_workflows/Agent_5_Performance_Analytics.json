@@ -1,0 +1,672 @@
+{
+  "name": "Agent 5: Performance Analytics",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 23 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-daily",
+      "name": "Daily Performance Summary",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "performance-analytics",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 500],
+      "webhookId": "performance-analytics-webhook"
+    },
+    {
+      "parameters": {
+        "resource": "report",
+        "propertyId": {
+          "__rl": true,
+          "value": "={{$env.GA4_PROPERTY_ID}}",
+          "mode": "id"
+        },
+        "dateRanges": {
+          "dateRangeValues": [
+            {
+              "startDate": "={{$json.start_date || $now.minus({days: 30}).toFormat('yyyy-MM-dd')}}",
+              "endDate": "={{$json.end_date || $now.toFormat('yyyy-MM-dd')}}"
+            }
+          ]
+        },
+        "dimensions": {
+          "dimensionValues": [
+            {
+              "name": "date"
+            },
+            {
+              "name": "sessionSource"
+            },
+            {
+              "name": "sessionMedium"
+            },
+            {
+              "name": "deviceCategory"
+            }
+          ]
+        },
+        "metrics": {
+          "metricValues": [
+            {
+              "name": "sessions"
+            },
+            {
+              "name": "totalUsers"
+            },
+            {
+              "name": "screenPageViews"
+            },
+            {
+              "name": "averageSessionDuration"
+            },
+            {
+              "name": "bounceRate"
+            },
+            {
+              "name": "conversions"
+            }
+          ]
+        }
+      },
+      "id": "ga4-data",
+      "name": "Google Analytics 4 Data",
+      "type": "n8n-nodes-base.googleAnalytics",
+      "typeVersion": 2,
+      "position": [450, 250],
+      "credentials": {
+        "googleAnalyticsOAuth2": {
+          "id": "9",
+          "name": "Google Analytics account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "query",
+        "siteUrl": "={{$env.GSC_SITE_URL}}",
+        "startDate": "={{$json.start_date || $now.minus({days: 30}).toFormat('yyyy-MM-dd')}}",
+        "endDate": "={{$json.end_date || $now.toFormat('yyyy-MM-dd')}}",
+        "dimensions": ["query", "page", "device"],
+        "rowLimit": 5000,
+        "dataState": "final"
+      },
+      "id": "gsc-data",
+      "name": "Google Search Console Data",
+      "type": "n8n-nodes-base.googleSearchConsole",
+      "typeVersion": 1,
+      "position": [450, 400],
+      "credentials": {
+        "googleSearchConsoleOAuth2Api": {
+          "id": "1",
+          "name": "Google Search Console account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT \n  platform,\n  COUNT(*) as total_posts,\n  SUM(likes + comments + shares) as total_engagement,\n  AVG(engagement_rate) as avg_engagement_rate,\n  SUM(impressions) as total_reach\nFROM social_media_posts smp\nLEFT JOIN social_media_engagement sme ON smp.post_id = sme.post_id\nWHERE smp.client_id = $1\n  AND smp.published_time BETWEEN $2 AND $3\nGROUP BY platform;",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "client_id",
+              "value": "={{$json.client_id}}"
+            },
+            {
+              "name": "start_date",
+              "value": "={{$json.start_date}}"
+            },
+            {
+              "name": "end_date",
+              "value": "={{$json.end_date}}"
+            }
+          ]
+        }
+      },
+      "id": "social-metrics",
+      "name": "Collect Social Media Metrics",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.3,
+      "position": [450, 550],
+      "credentials": {
+        "postgres": {
+          "id": "3",
+          "name": "PostgreSQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT \n  c.content_id,\n  c.title,\n  c.url,\n  c.publish_date,\n  c.target_keyword,\n  AVG(p.pageviews) as avg_daily_pageviews,\n  AVG(p.unique_visitors) as avg_daily_visitors,\n  AVG(p.avg_time_on_page) as avg_time_on_page,\n  AVG(p.bounce_rate) as avg_bounce_rate,\n  SUM(p.conversions) as total_conversions\nFROM content_library c\nLEFT JOIN content_performance p ON c.content_id = p.content_id\nWHERE c.client_id = $1\n  AND p.date BETWEEN $2 AND $3\nGROUP BY c.content_id, c.title, c.url, c.publish_date, c.target_keyword\nORDER BY avg_daily_pageviews DESC\nLIMIT 20;",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "client_id",
+              "value": "={{$json.client_id}}"
+            },
+            {
+              "name": "start_date",
+              "value": "={{$json.start_date}}"
+            },
+            {
+              "name": "end_date",
+              "value": "={{$json.end_date}}"
+            }
+          ]
+        }
+      },
+      "id": "content-performance",
+      "name": "Content Performance Data",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.3,
+      "position": [450, 700],
+      "credentials": {
+        "postgres": {
+          "id": "3",
+          "name": "PostgreSQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Process and aggregate all collected data\nconst ga4Data = $('Google Analytics 4 Data').all();\nconst gscData = $('Google Search Console Data').all();\nconst socialData = $('Collect Social Media Metrics').all();\nconst contentData = $('Content Performance Data').all();\n\nconst aggregated = {\n  overview: {\n    total_sessions: 0,\n    total_users: 0,\n    total_pageviews: 0,\n    avg_bounce_rate: 0,\n    total_conversions: 0\n  },\n  traffic_sources: {},\n  devices: {},\n  top_keywords: [],\n  social_summary: {},\n  top_content: []\n};\n\n// Process GA4 data\nfor (const row of ga4Data) {\n  const data = row.json;\n  aggregated.overview.total_sessions += parseInt(data.sessions || 0);\n  aggregated.overview.total_users += parseInt(data.totalUsers || 0);\n  aggregated.overview.total_pageviews += parseInt(data.screenPageViews || 0);\n  \n  const source = data.sessionSource || 'direct';\n  if (!aggregated.traffic_sources[source]) {\n    aggregated.traffic_sources[source] = { sessions: 0, users: 0 };\n  }\n  aggregated.traffic_sources[source].sessions += parseInt(data.sessions || 0);\n  aggregated.traffic_sources[source].users += parseInt(data.totalUsers || 0);\n  \n  const device = data.deviceCategory || 'desktop';\n  if (!aggregated.devices[device]) {\n    aggregated.devices[device] = { sessions: 0 };\n  }\n  aggregated.devices[device].sessions += parseInt(data.sessions || 0);\n}\n\n// Process GSC data\nfor (const row of gscData) {\n  const data = row.json;\n  aggregated.top_keywords.push({\n    keyword: data.query,\n    clicks: data.clicks,\n    impressions: data.impressions,\n    ctr: data.ctr,\n    position: data.position\n  });\n}\n\n// Sort and limit keywords\naggregated.top_keywords.sort((a, b) => b.clicks - a.clicks);\naggregated.top_keywords = aggregated.top_keywords.slice(0, 20);\n\n// Process social data\nfor (const row of socialData) {\n  const data = row.json;\n  aggregated.social_summary[data.platform] = {\n    posts: data.total_posts,\n    engagement: data.total_engagement,\n    avg_engagement_rate: data.avg_engagement_rate,\n    reach: data.total_reach\n  };\n}\n\n// Process content data\nfor (const row of contentData) {\n  const data = row.json;\n  aggregated.top_content.push({\n    title: data.title,\n    url: data.url,\n    pageviews: data.avg_daily_pageviews,\n    conversions: data.total_conversions,\n    time_on_page: data.avg_time_on_page\n  });\n}\n\nreturn [aggregated];"
+      },
+      "id": "data-aggregation",
+      "name": "Aggregate All Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [650, 425]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Analyze trends in time-series data\nconst data = $json;\nconst metrics = ['sessions', 'users', 'pageviews', 'conversions'];\nconst trends = {};\n\nfor (const metric of metrics) {\n  const values = data.daily_metrics?.map(d => d[metric]) || [];\n  \n  if (values.length < 7) {\n    trends[metric] = { direction: 'insufficient_data', change_percent: 0 };\n    continue;\n  }\n  \n  // Calculate moving average\n  const recentAvg = values.slice(-7).reduce((a, b) => a + b, 0) / 7;\n  const previousAvg = values.slice(-14, -7).reduce((a, b) => a + b, 0) / 7;\n  \n  const changePercent = ((recentAvg - previousAvg) / previousAvg) * 100;\n  \n  trends[metric] = {\n    direction: changePercent > 5 ? 'increasing' : changePercent < -5 ? 'decreasing' : 'stable',\n    change_percent: changePercent.toFixed(2),\n    recent_avg: recentAvg.toFixed(0),\n    previous_avg: previousAvg.toFixed(0)\n  };\n}\n\nreturn [{ ...data, trends }];"
+      },
+      "id": "trend-analysis",
+      "name": "Trend Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [850, 350]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Detect statistical anomalies\nconst currentMetrics = $json.overview;\nconst historicalData = $json.historical || [];\nconst anomalies = [];\n\nfor (const metric in currentMetrics) {\n  const current = currentMetrics[metric];\n  const historical = historicalData.map(h => h[metric]).filter(v => v !== undefined);\n  \n  if (historical.length < 7) continue;\n  \n  // Calculate statistics\n  const mean = historical.reduce((a, b) => a + b, 0) / historical.length;\n  const variance = historical.reduce((sum, val) => sum + Math.pow(val - mean, 2), 0) / historical.length;\n  const stdDev = Math.sqrt(variance);\n  const zScore = (current - mean) / stdDev;\n  \n  // Detect significant deviations (>2 standard deviations)\n  if (Math.abs(zScore) > 2) {\n    anomalies.push({\n      metric: metric,\n      current_value: current,\n      expected_value: mean.toFixed(0),\n      deviation: (((current - mean) / mean) * 100).toFixed(2),\n      z_score: zScore.toFixed(2),\n      severity: Math.abs(zScore) > 3 ? 'critical' : 'warning',\n      direction: current > mean ? 'increase' : 'decrease'\n    });\n  }\n}\n\nreturn [{ ...$$json, anomalies }];"
+      },
+      "id": "anomaly-detection",
+      "name": "Anomaly Detection",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [850, 500]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a senior data analyst specializing in digital marketing analytics. Analyze performance data and provide actionable insights. Focus on: 1) Key trends, 2) Anomalies and causes, 3) Opportunities, 4) Risks to watch."
+            },
+            {
+              "role": "user",
+              "content": "Performance Data:\n- Traffic: {{$json.overview}}\n- Trends: {{$json.trends}}\n- Anomalies: {{$json.anomalies}}\n- Top Content: {{$json.top_content}}\n- Social: {{$json.social_summary}}\n\nProvide detailed insights and recommendations."
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.4,
+          "maxTokens": 2000
+        }
+      },
+      "id": "ai-insights",
+      "name": "Generate AI Insights",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [1050, 425],
+      "credentials": {
+        "openAiApi": {
+          "id": "2",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO performance_analytics \n  (client_id, date, metric_name, metric_value, metric_type, channel)\nVALUES \n  ($1, CURRENT_DATE, $2, $3, $4, $5)\nON CONFLICT (client_id, date, metric_name, channel, device, source) \nDO UPDATE SET\n  metric_value = EXCLUDED.metric_value\nRETURNING *;",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "client_id",
+              "value": "={{$json.client_id}}"
+            },
+            {
+              "name": "metric_name",
+              "value": "={{$json.metric_name}}"
+            },
+            {
+              "name": "metric_value",
+              "value": "={{$json.metric_value}}"
+            },
+            {
+              "name": "metric_type",
+              "value": "={{$json.metric_type}}"
+            },
+            {
+              "name": "channel",
+              "value": "={{$json.channel}}"
+            }
+          ]
+        }
+      },
+      "id": "save-metrics",
+      "name": "Save Metrics to PostgreSQL",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.3,
+      "position": [1250, 350],
+      "credentials": {
+        "postgres": {
+          "id": "3",
+          "name": "PostgreSQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO performance_insights \n  (client_id, analysis_date, insight_type, insight_text, priority, impact_score)\nVALUES \n  ($1, CURRENT_DATE, $2, $3, $4, $5)\nRETURNING *;",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "client_id",
+              "value": "={{$json.client_id}}"
+            },
+            {
+              "name": "insight_type",
+              "value": "={{$json.insight_type}}"
+            },
+            {
+              "name": "insight_text",
+              "value": "={{$json.insight_text}}"
+            },
+            {
+              "name": "priority",
+              "value": "={{$json.priority}}"
+            },
+            {
+              "name": "impact_score",
+              "value": "={{$json.impact_score}}"
+            }
+          ]
+        }
+      },
+      "id": "save-insights",
+      "name": "Save Insights",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.3,
+      "position": [1250, 500],
+      "credentials": {
+        "postgres": {
+          "id": "3",
+          "name": "PostgreSQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$json.client_sheet_id}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Performance Analytics",
+          "mode": "name"
+        },
+        "dataMode": "autoMapInputData",
+        "options": {}
+      },
+      "id": "update-sheets",
+      "name": "Update Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1450, 425],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "4",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{$json.anomalies?.length || 0}}",
+              "operation": "larger",
+              "value2": 0
+            }
+          ]
+        }
+      },
+      "id": "check-anomalies",
+      "name": "Check for Anomalies",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1450, 575]
+    },
+    {
+      "parameters": {
+        "channel": "#performance-alerts",
+        "text": "🚨 Performance Anomaly Detected",
+        "blocksUi": {
+          "blocksValues": [
+            {
+              "type": "header",
+              "text": {
+                "type": "plain_text",
+                "text": "Performance Alert: {{$json.anomaly.metric}}"
+              }
+            },
+            {
+              "type": "section",
+              "fields": [
+                {
+                  "type": "mrkdwn",
+                  "text": "*Metric:* {{$json.anomaly.metric}}"
+                },
+                {
+                  "type": "mrkdwn",
+                  "text": "*Severity:* {{$json.anomaly.severity}}"
+                },
+                {
+                  "type": "mrkdwn",
+                  "text": "*Expected:* {{$json.anomaly.expected_value}}"
+                },
+                {
+                  "type": "mrkdwn",
+                  "text": "*Actual:* {{$json.anomaly.current_value}}"
+                },
+                {
+                  "type": "mrkdwn",
+                  "text": "*Deviation:* {{$json.anomaly.deviation}}%"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "id": "anomaly-alert",
+      "name": "Send Anomaly Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1650, 500],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"success\": true, \"metrics_collected\": $json.metrics_count, \"insights_generated\": $json.insights_count, \"anomalies_detected\": $json.anomalies?.length || 0 } }}"
+      },
+      "id": "webhook-response",
+      "name": "Webhook Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1850, 500]
+    }
+  ],
+  "connections": {
+    "Daily Performance Summary": {
+      "main": [
+        [
+          {
+            "node": "Google Analytics 4 Data",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Google Search Console Data",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Collect Social Media Metrics",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Content Performance Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Google Analytics 4 Data",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Google Search Console Data",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Collect Social Media Metrics",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Content Performance Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Analytics 4 Data": {
+      "main": [
+        [
+          {
+            "node": "Aggregate All Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Search Console Data": {
+      "main": [
+        [
+          {
+            "node": "Aggregate All Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Social Media Metrics": {
+      "main": [
+        [
+          {
+            "node": "Aggregate All Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Content Performance Data": {
+      "main": [
+        [
+          {
+            "node": "Aggregate All Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate All Data": {
+      "main": [
+        [
+          {
+            "node": "Trend Analysis",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Anomaly Detection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trend Analysis": {
+      "main": [
+        [
+          {
+            "node": "Generate AI Insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anomaly Detection": {
+      "main": [
+        [
+          {
+            "node": "Generate AI Insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate AI Insights": {
+      "main": [
+        [
+          {
+            "node": "Save Metrics to PostgreSQL",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Save Insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Metrics to PostgreSQL": {
+      "main": [
+        [
+          {
+            "node": "Update Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Insights": {
+      "main": [
+        [
+          {
+            "node": "Update Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Check for Anomalies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check for Anomalies": {
+      "main": [
+        [
+          {
+            "node": "Send Anomaly Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Anomaly Alert": {
+      "main": [
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 2,
+  "updatedAt": "2026-01-08T17:52:00.000Z",
+  "versionId": "1"
+}

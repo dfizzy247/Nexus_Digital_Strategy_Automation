@@ -1,0 +1,99 @@
+{
+  "name": "Agent 6: Client Reporting",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{"field": "cronExpression", "expression": "0 8 1 * *"}]
+        }
+      },
+      "id": "schedule-monthly",
+      "name": "Monthly Report",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "client-reporting",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 500]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT SUM(CASE WHEN metric_name = 'sessions' THEN metric_value ELSE 0 END) as total_sessions, SUM(CASE WHEN metric_name = 'conversions' THEN metric_value ELSE 0 END) as total_conversions FROM performance_analytics WHERE client_id = $1 AND date BETWEEN $2 AND $3;",
+        "queryParameters": {
+          "parameters": [
+            {"name": "client_id", "value": "={{$json.client_id}}"},
+            {"name": "start_date", "value": "={{$json.start_date}}"},
+            {"name": "end_date", "value": "={{$json.end_date}}"}
+          ]
+        }
+      },
+      "id": "get-metrics",
+      "name": "Get Metrics",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.3,
+      "position": [450, 400]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {"role": "system", "content": "Generate executive summary for marketing report."},
+            {"role": "user", "content": "Metrics: {{$json.metrics}}"}
+          ]
+        }
+      },
+      "id": "generate-summary",
+      "name": "Generate Summary",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [650, 400]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{$json.client_email}}",
+        "subject": "Marketing Report",
+        "message": "={{$json.summary}}"
+      },
+      "id": "send-email",
+      "name": "Send Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [850, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"success\": true } }}"
+      },
+      "id": "response",
+      "name": "Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1050, 400]
+    }
+  ],
+  "connections": {
+    "Monthly Report": {"main": [[{"node": "Get Metrics", "type": "main", "index": 0}]]},
+    "Webhook Trigger": {"main": [[{"node": "Get Metrics", "type": "main", "index": 0}]]},
+    "Get Metrics": {"main": [[{"node": "Generate Summary", "type": "main", "index": 0}]]},
+    "Generate Summary": {"main": [[{"node": "Send Email", "type": "main", "index": 0}]]},
+    "Send Email": {"main": [[{"node": "Response", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1"},
+  "triggerCount": 2,
+  "updatedAt": "2026-01-08T17:52:00.000Z",
+  "versionId": "1"
+}

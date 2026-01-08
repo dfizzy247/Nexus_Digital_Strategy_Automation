@@ -1,0 +1,625 @@
+{
+  "name": "Agent 1: Keyword Intelligence",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "schedule-weekly",
+      "name": "Weekly Deep Analysis",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "keyword-intelligence",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 500],
+      "webhookId": "keyword-intelligence-webhook"
+    },
+    {
+      "parameters": {
+        "authentication": "headerAuth",
+        "requestMethod": "GET",
+        "url": "https://api.semrush.com/analytics/v1/",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "type",
+              "value": "phrase_all"
+            },
+            {
+              "name": "key",
+              "value": "={{$env.SEMRUSH_API_KEY}}"
+            },
+            {
+              "name": "phrase",
+              "value": "={{$json.seed_keyword}}"
+            },
+            {
+              "name": "database",
+              "value": "us"
+            },
+            {
+              "name": "export_columns",
+              "value": "Ph,Nq,Cp,Co,Nr,Td"
+            }
+          ]
+        },
+        "options": {
+          "retry": {
+            "maxRetries": 3,
+            "retryOnHttpStatusCodes": "429"
+          }
+        }
+      },
+      "id": "semrush-keyword-research",
+      "name": "SEMrush Keyword Research",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "authentication": "headerAuth",
+        "requestMethod": "POST",
+        "url": "https://api.ahrefs.com/v3/keywords-explorer/overview",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer ={{$env.AHREFS_API_KEY}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "keywords",
+              "value": "={{$json.keywords}}"
+            },
+            {
+              "name": "country",
+              "value": "us"
+            }
+          ]
+        }
+      },
+      "id": "ahrefs-keyword-metrics",
+      "name": "Ahrefs Keyword Metrics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [450, 450]
+    },
+    {
+      "parameters": {
+        "resource": "query",
+        "siteUrl": "={{$json.client_website}}",
+        "startDate": "={{$now.minus({days: 30}).toFormat('yyyy-MM-dd')}}",
+        "endDate": "={{$now.toFormat('yyyy-MM-dd')}}",
+        "dimensions": ["query", "page"],
+        "rowLimit": 1000,
+        "dataState": "final"
+      },
+      "id": "google-search-console",
+      "name": "Google Search Console",
+      "type": "n8n-nodes-base.googleSearchConsole",
+      "typeVersion": 1,
+      "position": [450, 600],
+      "credentials": {
+        "googleSearchConsoleOAuth2Api": {
+          "id": "1",
+          "name": "Google Search Console account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Normalize data from multiple sources\nconst items = $input.all();\nconst normalizedData = [];\n\nfor (const item of items) {\n  const source = item.json.source;\n  let normalized = {\n    keyword: '',\n    search_volume: 0,\n    difficulty: 0,\n    cpc: 0,\n    trend: 'stable',\n    opportunity_score: 0\n  };\n  \n  if (source === 'semrush') {\n    normalized.keyword = item.json.Ph;\n    normalized.search_volume = parseInt(item.json.Nq) || 0;\n    normalized.cpc = parseFloat(item.json.Cp) || 0;\n    normalized.difficulty = parseFloat(item.json.Co) * 100;\n  } else if (source === 'ahrefs') {\n    normalized.keyword = item.json.keyword;\n    normalized.search_volume = item.json.global_volume || 0;\n    normalized.difficulty = item.json.keyword_difficulty || 0;\n  } else if (source === 'gsc') {\n    normalized.keyword = item.json.query;\n    normalized.current_position = item.json.position;\n    normalized.clicks = item.json.clicks;\n    normalized.impressions = item.json.impressions;\n    normalized.ctr = item.json.ctr;\n  }\n  \n  normalizedData.push(normalized);\n}\n\nreturn normalizedData;"
+      },
+      "id": "data-normalization",
+      "name": "Data Normalization",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [650, 400]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Calculate opportunity score based on multiple factors\nconst keywords = $input.all();\n\nfor (const kw of keywords) {\n  const data = kw.json;\n  \n  // Scoring algorithm\n  const volumeScore = Math.min((data.search_volume || 0) / 1000, 100);\n  const difficultyScore = 100 - (data.difficulty || 50);\n  const cpcScore = Math.min((data.cpc || 0) * 10, 100);\n  const trendScore = data.trend === 'rising' ? 100 : \n                     data.trend === 'stable' ? 50 : 0;\n  \n  // Weighted average\n  data.opportunity_score = (\n    volumeScore * 0.3 +\n    difficultyScore * 0.4 +\n    cpcScore * 0.2 +\n    trendScore * 0.1\n  );\n  \n  // Classify opportunity\n  if (data.opportunity_score >= 75) {\n    data.opportunity_level = 'high';\n  } else if (data.opportunity_score >= 50) {\n    data.opportunity_level = 'medium';\n  } else {\n    data.opportunity_level = 'low';\n  }\n  \n  // Round score\n  data.opportunity_score = Math.round(data.opportunity_score * 100) / 100;\n}\n\nreturn keywords;"
+      },
+      "id": "opportunity-scoring",
+      "name": "Opportunity Scoring",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [850, 400]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are an SEO expert analyzing search intent. Classify keywords into: informational, navigational, commercial, or transactional. Provide reasoning."
+            },
+            {
+              "role": "user",
+              "content": "Analyze search intent for these keywords: {{$json.keywords.join(', ')}}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.3,
+          "maxTokens": 500
+        }
+      },
+      "id": "search-intent-analysis",
+      "name": "Search Intent Analysis",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [1050, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "2",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are an SEO strategist. Analyze keyword data and identify content gaps - topics with high search volume but low competition where the client should create content."
+            },
+            {
+              "role": "user",
+              "content": "Current rankings: {{$json.current_rankings}}\nKeyword opportunities: {{$json.opportunities}}\nIdentify top 5 content gaps."
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.4,
+          "maxTokens": 1000
+        }
+      },
+      "id": "content-gap-analysis",
+      "name": "Content Gap Analysis",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [1050, 450],
+      "credentials": {
+        "openAiApi": {
+          "id": "2",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO keyword_intelligence \n  (client_id, keyword, search_volume, keyword_difficulty, cpc, trend, \n   opportunity_score, opportunity_level, search_intent, content_gap, cluster_id)\nVALUES \n  ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)\nON CONFLICT (client_id, keyword) \nDO UPDATE SET\n  search_volume = EXCLUDED.search_volume,\n  keyword_difficulty = EXCLUDED.keyword_difficulty,\n  opportunity_score = EXCLUDED.opportunity_score,\n  updated_at = CURRENT_TIMESTAMP\nRETURNING *;",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "client_id",
+              "value": "={{$json.client_id}}"
+            },
+            {
+              "name": "keyword",
+              "value": "={{$json.keyword}}"
+            },
+            {
+              "name": "search_volume",
+              "value": "={{$json.search_volume}}"
+            },
+            {
+              "name": "keyword_difficulty",
+              "value": "={{$json.difficulty}}"
+            },
+            {
+              "name": "cpc",
+              "value": "={{$json.cpc}}"
+            },
+            {
+              "name": "trend",
+              "value": "={{$json.trend}}"
+            },
+            {
+              "name": "opportunity_score",
+              "value": "={{$json.opportunity_score}}"
+            },
+            {
+              "name": "opportunity_level",
+              "value": "={{$json.opportunity_level}}"
+            },
+            {
+              "name": "search_intent",
+              "value": "={{$json.search_intent}}"
+            },
+            {
+              "name": "content_gap",
+              "value": "={{$json.content_gap}}"
+            },
+            {
+              "name": "cluster_id",
+              "value": "={{$json.cluster_id}}"
+            }
+          ]
+        }
+      },
+      "id": "save-to-postgresql",
+      "name": "Save to PostgreSQL",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.3,
+      "position": [1250, 400],
+      "credentials": {
+        "postgres": {
+          "id": "3",
+          "name": "PostgreSQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$json.client_sheet_id}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Keyword Intelligence",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Keyword": "={{$json.keyword}}",
+            "Search Volume": "={{$json.search_volume}}",
+            "Difficulty": "={{$json.difficulty}}",
+            "CPC": "={{$json.cpc}}",
+            "Opportunity Score": "={{$json.opportunity_score}}",
+            "Opportunity Level": "={{$json.opportunity_level}}",
+            "Search Intent": "={{$json.search_intent}}",
+            "Trend": "={{$json.trend}}",
+            "Cluster": "={{$json.cluster_id}}",
+            "Content Gap": "={{$json.content_gap}}",
+            "Updated": "={{$now.toFormat('yyyy-MM-dd HH:mm:ss')}}"
+          }
+        },
+        "options": {}
+      },
+      "id": "update-google-sheets",
+      "name": "Update Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1250, 550],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "4",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.opportunity_level}}",
+              "operation": "equals",
+              "value2": "high"
+            },
+            {
+              "value1": "={{$json.content_gap}}",
+              "operation": "equals",
+              "value2": "true"
+            }
+          ]
+        },
+        "combineOperation": "all"
+      },
+      "id": "check-high-priority",
+      "name": "Check High Priority",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1450, 400]
+    },
+    {
+      "parameters": {
+        "channel": "#keyword-opportunities",
+        "text": "🎯 High-Priority Keyword Opportunity Detected!",
+        "blocksUi": {
+          "blocksValues": [
+            {
+              "type": "section",
+              "text": {
+                "type": "mrkdwn",
+                "text": "*Keyword:* {{$json.keyword}}\n*Search Volume:* {{$json.search_volume}}\n*Difficulty:* {{$json.difficulty}}\n*Opportunity Score:* {{$json.opportunity_score}}"
+              }
+            },
+            {
+              "type": "section",
+              "text": {
+                "type": "mrkdwn",
+                "text": "*Recommendation:* Create content targeting this keyword immediately"
+              }
+            }
+          ]
+        }
+      },
+      "id": "slack-notification",
+      "name": "Slack Notification",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1650, 300],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "url": "http://localhost:5678/webhook/content-creation",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "trigger_source",
+              "value": "keyword_intelligence"
+            },
+            {
+              "name": "client_id",
+              "value": "={{$json.client_id}}"
+            },
+            {
+              "name": "target_keyword",
+              "value": "={{$json.keyword}}"
+            },
+            {
+              "name": "search_intent",
+              "value": "={{$json.search_intent}}"
+            },
+            {
+              "name": "priority",
+              "value": "={{$json.opportunity_level}}"
+            },
+            {
+              "name": "cluster_keywords",
+              "value": "={{$json.cluster_keywords}}"
+            }
+          ]
+        }
+      },
+      "id": "trigger-content-creation",
+      "name": "Trigger Content Creation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1650, 450]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"success\": true, \"keywords_processed\": $json.keywords_count, \"opportunities_found\": $json.high_opportunities } }}"
+      },
+      "id": "webhook-response",
+      "name": "Webhook Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1850, 400]
+    }
+  ],
+  "connections": {
+    "Weekly Deep Analysis": {
+      "main": [
+        [
+          {
+            "node": "SEMrush Keyword Research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "SEMrush Keyword Research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SEMrush Keyword Research": {
+      "main": [
+        [
+          {
+            "node": "Data Normalization",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ahrefs Keyword Metrics": {
+      "main": [
+        [
+          {
+            "node": "Data Normalization",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Search Console": {
+      "main": [
+        [
+          {
+            "node": "Data Normalization",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data Normalization": {
+      "main": [
+        [
+          {
+            "node": "Opportunity Scoring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Opportunity Scoring": {
+      "main": [
+        [
+          {
+            "node": "Search Intent Analysis",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Content Gap Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Intent Analysis": {
+      "main": [
+        [
+          {
+            "node": "Save to PostgreSQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Content Gap Analysis": {
+      "main": [
+        [
+          {
+            "node": "Save to PostgreSQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to PostgreSQL": {
+      "main": [
+        [
+          {
+            "node": "Update Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Check High Priority",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check High Priority": {
+      "main": [
+        [
+          {
+            "node": "Slack Notification",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Trigger Content Creation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack Notification": {
+      "main": [
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Content Creation": {
+      "main": [
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 2,
+  "updatedAt": "2026-01-08T13:22:00.000Z",
+  "versionId": "1"
+}

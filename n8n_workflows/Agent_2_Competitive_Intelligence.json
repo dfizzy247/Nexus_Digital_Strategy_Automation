@@ -1,0 +1,802 @@
+{
+  "name": "Agent 2: Competitive Intelligence",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-daily",
+      "name": "Daily Competitor Scan",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "competitive-intelligence",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 500],
+      "webhookId": "competitive-intelligence-webhook"
+    },
+    {
+      "parameters": {
+        "authentication": "headerAuth",
+        "requestMethod": "GET",
+        "url": "https://api.semrush.com/analytics/v1/",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "type",
+              "value": "domain_organic_organic"
+            },
+            {
+              "name": "key",
+              "value": "={{$env.SEMRUSH_API_KEY}}"
+            },
+            {
+              "name": "domain",
+              "value": "={{$json.client_domain}}"
+            },
+            {
+              "name": "database",
+              "value": "us"
+            },
+            {
+              "name": "display_limit",
+              "value": "20"
+            },
+            {
+              "name": "export_columns",
+              "value": "Dn,Cr,Np,Or,Ot,Oc,Ad"
+            }
+          ]
+        }
+      },
+      "id": "semrush-competitors",
+      "name": "SEMrush Competitor Discovery",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "authentication": "headerAuth",
+        "requestMethod": "POST",
+        "url": "https://api.ahrefs.com/v3/site-explorer/competing-domains",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer ={{$env.AHREFS_API_KEY}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "target",
+              "value": "={{$json.client_domain}}"
+            },
+            {
+              "name": "mode",
+              "value": "domain"
+            },
+            {
+              "name": "limit",
+              "value": "50"
+            }
+          ]
+        }
+      },
+      "id": "ahrefs-competitors",
+      "name": "Ahrefs Competing Domains",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [450, 450]
+    },
+    {
+      "parameters": {
+        "url": "={{$json.competitor_rss_feed}}",
+        "options": {}
+      },
+      "id": "rss-feed-monitor",
+      "name": "RSS Feed Monitor",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "requestMethod": "GET",
+        "url": "={{$json.competitor_blog_url}}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "web-scraper",
+      "name": "Web Scraper",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [650, 450]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Extract article data from HTML\nconst items = $input.all();\nconst articles = [];\n\nfor (const item of items) {\n  const html = item.json.body || '';\n  \n  // Simple regex extraction (use cheerio/jsdom in production)\n  const titleMatch = html.match(/<h2[^>]*class=\"post-title\"[^>]*>([^<]+)<\\/h2>/gi);\n  const urlMatch = html.match(/<a[^>]*class=\"post-link\"[^>]*href=\"([^\"]+)\"/gi);\n  const dateMatch = html.match(/<time[^>]*datetime=\"([^\"]+)\"/gi);\n  \n  if (titleMatch && urlMatch) {\n    for (let i = 0; i < Math.min(titleMatch.length, urlMatch.length); i++) {\n      const title = titleMatch[i].replace(/<[^>]+>/g, '').trim();\n      const url = urlMatch[i].match(/href=\"([^\"]+)\"/)[1];\n      const date = dateMatch && dateMatch[i] ? dateMatch[i].match(/datetime=\"([^\"]+)\"/)[1] : new Date().toISOString();\n      \n      articles.push({\n        competitor_domain: item.json.competitor_domain,\n        title: title,\n        url: url,\n        publish_date: date,\n        source: 'web_scrape'\n      });\n    }\n  }\n}\n\nreturn articles;"
+      },
+      "id": "html-parser",
+      "name": "HTML Parser",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [850, 450]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a content strategist analyzing competitor content. Identify: 1) Main topic/theme, 2) Target keywords, 3) Content type, 4) Unique angles, 5) Engagement potential. Return as JSON."
+            },
+            {
+              "role": "user",
+              "content": "Analyze this competitor article:\nTitle: {{$json.title}}\nURL: {{$json.url}}\nExcerpt: {{$json.excerpt || $json.description}}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.3,
+          "maxTokens": 800
+        }
+      },
+      "id": "content-analysis",
+      "name": "AI Content Analysis",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [1050, 375],
+      "credentials": {
+        "openAiApi": {
+          "id": "2",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "headerAuth",
+        "requestMethod": "POST",
+        "url": "https://api.ahrefs.com/v3/site-explorer/backlinks",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer ={{$env.AHREFS_API_KEY}}"
+            }
+          ]
+        },
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "target",
+              "value": "={{$json.competitor_domain}}"
+            },
+            {
+              "name": "mode",
+              "value": "domain"
+            },
+            {
+              "name": "limit",
+              "value": "100"
+            },
+            {
+              "name": "order_by",
+              "value": "domain_rating:desc"
+            }
+          ]
+        }
+      },
+      "id": "backlink-analysis",
+      "name": "Backlink Analysis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [650, 600]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Identify backlink gaps and opportunities\nconst backlinks = $input.all();\nconst opportunities = [];\n\nfor (const link of backlinks) {\n  const data = link.json;\n  \n  // Filter for high-value backlinks\n  if (data.domain_rating >= 50 && data.is_dofollow) {\n    opportunities.push({\n      source_domain: data.url_from_domain,\n      source_url: data.url_from,\n      target_url: data.url_to,\n      domain_rating: data.domain_rating,\n      anchor_text: data.anchor,\n      link_type: data.link_type,\n      opportunity_type: 'backlink_gap',\n      priority: data.domain_rating >= 70 ? 'high' : 'medium'\n    });\n  }\n}\n\n// Sort by domain rating\nopportunities.sort((a, b) => b.domain_rating - a.domain_rating);\n\nreturn opportunities.slice(0, 50);"
+      },
+      "id": "backlink-opportunities",
+      "name": "Identify Backlink Opportunities",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [850, 600]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a competitive intelligence analyst. Generate a SWOT analysis comparing the client to their competitors based on the provided data. Be specific and actionable."
+            },
+            {
+              "role": "user",
+              "content": "Client: {{$json.client_domain}}\n\nCompetitor Metrics:\n{{$json.competitor_metrics}}\n\nContent Analysis:\n{{$json.content_analysis}}\n\nBacklink Comparison:\n{{$json.backlink_data}}\n\nGenerate detailed SWOT analysis."
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.4,
+          "maxTokens": 2000
+        }
+      },
+      "id": "swot-analysis",
+      "name": "SWOT Analysis Generation",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [1250, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "2",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a senior digital marketing strategist. Based on competitive intelligence data, provide actionable recommendations to gain competitive advantage. Prioritize by impact."
+            },
+            {
+              "role": "user",
+              "content": "SWOT Analysis: {{$json.swot}}\n\nContent Gaps: {{$json.content_gaps}}\n\nBacklink Opportunities: {{$json.backlink_opportunities}}\n\nProvide top 10 strategic recommendations."
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.5,
+          "maxTokens": 2000
+        }
+      },
+      "id": "recommendations",
+      "name": "Strategic Recommendations",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [1250, 550],
+      "credentials": {
+        "openAiApi": {
+          "id": "2",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO competitive_intelligence \n  (client_id, competitor_domain, analysis_date, domain_authority, organic_traffic, \n   organic_keywords, referring_domains, competitive_score, competitive_gap, \n   status, swot_analysis, recommendations)\nVALUES \n  ($1, $2, CURRENT_DATE, $3, $4, $5, $6, $7, $8, 'active', $9, $10)\nON CONFLICT (client_id, competitor_domain, analysis_date) \nDO UPDATE SET\n  domain_authority = EXCLUDED.domain_authority,\n  organic_traffic = EXCLUDED.organic_traffic,\n  competitive_score = EXCLUDED.competitive_score,\n  swot_analysis = EXCLUDED.swot_analysis,\n  recommendations = EXCLUDED.recommendations\nRETURNING *;",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "client_id",
+              "value": "={{$json.client_id}}"
+            },
+            {
+              "name": "competitor_domain",
+              "value": "={{$json.competitor_domain}}"
+            },
+            {
+              "name": "domain_authority",
+              "value": "={{$json.domain_authority}}"
+            },
+            {
+              "name": "organic_traffic",
+              "value": "={{$json.organic_traffic}}"
+            },
+            {
+              "name": "organic_keywords",
+              "value": "={{$json.organic_keywords}}"
+            },
+            {
+              "name": "referring_domains",
+              "value": "={{$json.referring_domains}}"
+            },
+            {
+              "name": "competitive_score",
+              "value": "={{$json.competitive_score}}"
+            },
+            {
+              "name": "competitive_gap",
+              "value": "={{$json.competitive_gap}}"
+            },
+            {
+              "name": "swot_analysis",
+              "value": "={{$json.swot_analysis}}"
+            },
+            {
+              "name": "recommendations",
+              "value": "={{$json.recommendations}}"
+            }
+          ]
+        }
+      },
+      "id": "save-competitive-data",
+      "name": "Save to PostgreSQL",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.3,
+      "position": [1450, 400],
+      "credentials": {
+        "postgres": {
+          "id": "3",
+          "name": "PostgreSQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO competitor_content \n  (competitor_domain, content_url, title, publish_date, content_type, \n   target_keywords, word_count, engagement_score)\nVALUES \n  ($1, $2, $3, $4, $5, $6, $7, $8)\nON CONFLICT (competitor_domain, content_url) \nDO UPDATE SET\n  engagement_score = EXCLUDED.engagement_score,\n  analyzed_at = CURRENT_TIMESTAMP\nRETURNING *;",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "competitor_domain",
+              "value": "={{$json.competitor_domain}}"
+            },
+            {
+              "name": "content_url",
+              "value": "={{$json.url}}"
+            },
+            {
+              "name": "title",
+              "value": "={{$json.title}}"
+            },
+            {
+              "name": "publish_date",
+              "value": "={{$json.publish_date}}"
+            },
+            {
+              "name": "content_type",
+              "value": "={{$json.content_type}}"
+            },
+            {
+              "name": "target_keywords",
+              "value": "={{$json.target_keywords}}"
+            },
+            {
+              "name": "word_count",
+              "value": "={{$json.word_count || 0}}"
+            },
+            {
+              "name": "engagement_score",
+              "value": "={{$json.engagement_score || 0}}"
+            }
+          ]
+        }
+      },
+      "id": "save-content-data",
+      "name": "Save Content Data",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.3,
+      "position": [1450, 550],
+      "credentials": {
+        "postgres": {
+          "id": "3",
+          "name": "PostgreSQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$json.client_sheet_id}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Competitive Analysis",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{$now.toFormat('yyyy-MM-dd')}}",
+            "Competitor": "={{$json.competitor_domain}}",
+            "Domain Authority": "={{$json.domain_authority}}",
+            "Organic Traffic": "={{$json.organic_traffic}}",
+            "Keywords": "={{$json.organic_keywords}}",
+            "Backlinks": "={{$json.referring_domains}}",
+            "Score": "={{$json.competitive_score}}",
+            "Gap": "={{$json.competitive_gap}}",
+            "Status": "={{$json.status}}"
+          }
+        }
+      },
+      "id": "update-sheets",
+      "name": "Update Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1650, 400],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "4",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.alert_type}}",
+              "operation": "equals",
+              "value2": "significant_change"
+            }
+          ]
+        }
+      },
+      "id": "check-alerts",
+      "name": "Check for Alerts",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1650, 550]
+    },
+    {
+      "parameters": {
+        "channel": "#competitive-alerts",
+        "text": "⚠️ Significant Competitor Activity Detected",
+        "blocksUi": {
+          "blocksValues": [
+            {
+              "type": "header",
+              "text": {
+                "type": "plain_text",
+                "text": "Competitor Alert: {{$json.competitor_domain}}"
+              }
+            },
+            {
+              "type": "section",
+              "text": {
+                "type": "mrkdwn",
+                "text": "*Activity:* {{$json.alert_type}}\n*Impact:* {{$json.impact_assessment}}\n*Details:* {{$json.alert_details}}"
+              }
+            },
+            {
+              "type": "actions",
+              "elements": [
+                {
+                  "type": "button",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "View Full Analysis"
+                  },
+                  "url": "{{$json.analysis_url}}"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "id": "slack-alert",
+      "name": "Slack Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1850, 450],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "url": "http://localhost:5678/webhook/content-creation",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "trigger_source",
+              "value": "competitive_intelligence"
+            },
+            {
+              "name": "client_id",
+              "value": "={{$json.client_id}}"
+            },
+            {
+              "name": "content_gap",
+              "value": "={{$json.content_gap}}"
+            },
+            {
+              "name": "competitor_url",
+              "value": "={{$json.competitor_url}}"
+            },
+            {
+              "name": "priority",
+              "value": "high"
+            }
+          ]
+        }
+      },
+      "id": "trigger-content-agent",
+      "name": "Trigger Content Creation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1850, 600]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"success\": true, \"competitors_analyzed\": $json.competitors_count, \"content_items_found\": $json.content_count, \"opportunities_identified\": $json.opportunities_count } }}"
+      },
+      "id": "webhook-response",
+      "name": "Webhook Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [2050, 475]
+    }
+  ],
+  "connections": {
+    "Daily Competitor Scan": {
+      "main": [
+        [
+          {
+            "node": "SEMrush Competitor Discovery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "SEMrush Competitor Discovery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SEMrush Competitor Discovery": {
+      "main": [
+        [
+          {
+            "node": "RSS Feed Monitor",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Backlink Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ahrefs Competing Domains": {
+      "main": [
+        [
+          {
+            "node": "RSS Feed Monitor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS Feed Monitor": {
+      "main": [
+        [
+          {
+            "node": "AI Content Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Web Scraper": {
+      "main": [
+        [
+          {
+            "node": "HTML Parser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML Parser": {
+      "main": [
+        [
+          {
+            "node": "AI Content Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Content Analysis": {
+      "main": [
+        [
+          {
+            "node": "SWOT Analysis Generation",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Save Content Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Backlink Analysis": {
+      "main": [
+        [
+          {
+            "node": "Identify Backlink Opportunities",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Identify Backlink Opportunities": {
+      "main": [
+        [
+          {
+            "node": "SWOT Analysis Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SWOT Analysis Generation": {
+      "main": [
+        [
+          {
+            "node": "Strategic Recommendations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Strategic Recommendations": {
+      "main": [
+        [
+          {
+            "node": "Save to PostgreSQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to PostgreSQL": {
+      "main": [
+        [
+          {
+            "node": "Update Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Content Data": {
+      "main": [
+        [
+          {
+            "node": "Check for Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Check for Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check for Alerts": {
+      "main": [
+        [
+          {
+            "node": "Slack Alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Trigger Content Creation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack Alert": {
+      "main": [
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Content Creation": {
+      "main": [
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 2,
+  "updatedAt": "2026-01-08T17:52:00.000Z",
+  "versionId": "1"
+}

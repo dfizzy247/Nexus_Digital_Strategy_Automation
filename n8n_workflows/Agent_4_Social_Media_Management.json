@@ -1,0 +1,717 @@
+{
+  "name": "Agent 4: Social Media Management",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-daily",
+      "name": "Daily Posting Queue",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "social-media-management",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 500],
+      "webhookId": "social-media-webhook"
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a social media content strategist. Extract key points from the article that work well as social media content. Return as JSON with: main_message, key_points, statistics, quotes, hooks, hashtags."
+            },
+            {
+              "role": "user",
+              "content": "Article URL: {{$json.content_url}}\nTitle: {{$json.content_title}}\nExcerpt: {{$json.content_excerpt}}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.5,
+          "maxTokens": 1000
+        }
+      },
+      "id": "content-summary",
+      "name": "Extract Content Summary",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [450, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "2",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a Twitter/X content expert. Create engaging tweets (max 280 chars) based on content. Use hooks, emojis strategically, include relevant hashtags. Create a thread of 3-5 tweets."
+            },
+            {
+              "role": "user",
+              "content": "Content summary: {{$json.summary}}\nBrand voice: {{$json.brand_voice}}\nTarget audience: {{$json.target_audience}}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.7,
+          "maxTokens": 800
+        }
+      },
+      "id": "twitter-posts",
+      "name": "Generate Twitter Posts",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [650, 250],
+      "credentials": {
+        "openAiApi": {
+          "id": "2",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a LinkedIn content strategist. Create professional, value-driven posts (1300-2000 chars) that spark discussion. Use storytelling, data, insights. Format with line breaks for readability."
+            },
+            {
+              "role": "user",
+              "content": "Content summary: {{$json.summary}}\nIndustry: {{$json.industry}}\nKey insights: {{$json.key_points}}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.6,
+          "maxTokens": 1000
+        }
+      },
+      "id": "linkedin-posts",
+      "name": "Generate LinkedIn Posts",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [650, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "2",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a Facebook content creator. Create engaging posts (400-600 chars) that encourage interaction. Use questions, CTAs, conversational tone."
+            },
+            {
+              "role": "user",
+              "content": "Content summary: {{$json.summary}}\nAudience: {{$json.target_audience}}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.7,
+          "maxTokens": 600
+        }
+      },
+      "id": "facebook-posts",
+      "name": "Generate Facebook Posts",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [650, 550],
+      "credentials": {
+        "openAiApi": {
+          "id": "2",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "text": "={{$json.tweet_text}}",
+        "additionalFields": {}
+      },
+      "id": "twitter-post",
+      "name": "Post to Twitter",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 2,
+      "position": [850, 250],
+      "credentials": {
+        "twitterOAuth2Api": {
+          "id": "7",
+          "name": "Twitter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "https://api.linkedin.com/v2/ugcPosts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-Restli-Protocol-Version",
+              "value": "2.0.0"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "author",
+              "value": "urn:li:organization:{{$env.LINKEDIN_ORGANIZATION_ID}}"
+            },
+            {
+              "name": "lifecycleState",
+              "value": "PUBLISHED"
+            },
+            {
+              "name": "specificContent",
+              "value": "={{ { 'com.linkedin.ugc.ShareContent': { shareCommentary: { text: $json.post_text }, shareMediaCategory: 'ARTICLE', media: [{ status: 'READY', description: { text: $json.description }, originalUrl: $json.article_url, title: { text: $json.title } }] } } }}"
+            },
+            {
+              "name": "visibility",
+              "value": "={{ { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' } }}"
+            }
+          ]
+        }
+      },
+      "id": "linkedin-post",
+      "name": "Post to LinkedIn",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [850, 400],
+      "credentials": {
+        "oAuth2Api": {
+          "id": "8",
+          "name": "LinkedIn OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "https://graph.facebook.com/v18.0/{{$env.FACEBOOK_PAGE_ID}}/feed",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "message",
+              "value": "={{$json.post_text}}"
+            },
+            {
+              "name": "link",
+              "value": "={{$json.article_url}}"
+            },
+            {
+              "name": "access_token",
+              "value": "={{$env.FACEBOOK_PAGE_TOKEN}}"
+            }
+          ]
+        }
+      },
+      "id": "facebook-post",
+      "name": "Post to Facebook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [850, 550]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO social_media_posts \n  (client_id, platform, post_id, content_text, content_url, \n   hashtags, post_type, published_time, status)\nVALUES \n  ($1, $2, $3, $4, $5, $6, $7, $8, 'published')\nRETURNING *;",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "client_id",
+              "value": "={{$json.client_id}}"
+            },
+            {
+              "name": "platform",
+              "value": "={{$json.platform}}"
+            },
+            {
+              "name": "post_id",
+              "value": "={{$json.post_id}}"
+            },
+            {
+              "name": "content_text",
+              "value": "={{$json.post_text}}"
+            },
+            {
+              "name": "content_url",
+              "value": "={{$json.article_url}}"
+            },
+            {
+              "name": "hashtags",
+              "value": "={{$json.hashtags}}"
+            },
+            {
+              "name": "post_type",
+              "value": "={{$json.post_type || 'promotional'}}"
+            },
+            {
+              "name": "published_time",
+              "value": "={{$now.toISO()}}"
+            }
+          ]
+        }
+      },
+      "id": "save-posts",
+      "name": "Save to PostgreSQL",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.3,
+      "position": [1050, 400],
+      "credentials": {
+        "postgres": {
+          "id": "3",
+          "name": "PostgreSQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 */2 * * *"
+            }
+          ]
+        }
+      },
+      "id": "engagement-monitor-schedule",
+      "name": "Engagement Monitor (Every 2h)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [250, 750]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "text": "@{{$env.TWITTER_HANDLE}} OR {{$env.BRAND_NAME}}",
+        "returnAll": false,
+        "limit": 100,
+        "additionalFields": {
+          "startTime": "={{$now.minus({hours: 2}).toISO()}}"
+        }
+      },
+      "id": "twitter-mentions",
+      "name": "Monitor Twitter Mentions",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 2,
+      "position": [450, 750],
+      "credentials": {
+        "twitterOAuth2Api": {
+          "id": "7",
+          "name": "Twitter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Analyze sentiment of social media mentions. Classify as: positive, negative, or neutral. Provide sentiment score (-1 to 1) and category (question, complaint, praise, general)."
+            },
+            {
+              "role": "user",
+              "content": "Analyze these mentions:\n{{$json.mentions}}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.3,
+          "maxTokens": 800
+        }
+      },
+      "id": "sentiment-analysis",
+      "name": "Sentiment Analysis",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [650, 750],
+      "credentials": {
+        "openAiApi": {
+          "id": "2",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.sentiment}}",
+              "operation": "equals",
+              "value2": "negative"
+            }
+          ]
+        }
+      },
+      "id": "check-negative",
+      "name": "Check Negative Sentiment",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [850, 750]
+    },
+    {
+      "parameters": {
+        "channel": "#social-media-alerts",
+        "text": "⚠️ Negative Mention Detected",
+        "blocksUi": {
+          "blocksValues": [
+            {
+              "type": "section",
+              "text": {
+                "type": "mrkdwn",
+                "text": "*Platform:* {{$json.platform}}\n*Author:* @{{$json.author}}\n*Followers:* {{$json.followers}}\n*Sentiment:* {{$json.sentiment}}"
+              }
+            },
+            {
+              "type": "section",
+              "text": {
+                "type": "mrkdwn",
+                "text": "\"{{$json.mention_text}}\""
+              }
+            },
+            {
+              "type": "section",
+              "text": {
+                "type": "mrkdwn",
+                "text": "*Suggested Response:*\n{{$json.suggested_response}}"
+              }
+            }
+          ]
+        }
+      },
+      "id": "negative-alert",
+      "name": "Alert Team",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [1050, 700],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO social_media_mentions \n  (client_id, platform, mention_id, author_username, author_followers, \n   mention_text, sentiment, sentiment_score, category, response_status)\nVALUES \n  ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending')\nRETURNING *;",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "client_id",
+              "value": "={{$json.client_id}}"
+            },
+            {
+              "name": "platform",
+              "value": "={{$json.platform}}"
+            },
+            {
+              "name": "mention_id",
+              "value": "={{$json.mention_id}}"
+            },
+            {
+              "name": "author_username",
+              "value": "={{$json.author}}"
+            },
+            {
+              "name": "author_followers",
+              "value": "={{$json.followers}}"
+            },
+            {
+              "name": "mention_text",
+              "value": "={{$json.mention_text}}"
+            },
+            {
+              "name": "sentiment",
+              "value": "={{$json.sentiment}}"
+            },
+            {
+              "name": "sentiment_score",
+              "value": "={{$json.sentiment_score}}"
+            },
+            {
+              "name": "category",
+              "value": "={{$json.category}}"
+            }
+          ]
+        }
+      },
+      "id": "save-mentions",
+      "name": "Save Mentions",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.3,
+      "position": [1050, 800],
+      "credentials": {
+        "postgres": {
+          "id": "3",
+          "name": "PostgreSQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"success\": true, \"posts_created\": $json.posts_count, \"platforms\": $json.platforms } }}"
+      },
+      "id": "webhook-response",
+      "name": "Webhook Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1250, 400]
+    }
+  ],
+  "connections": {
+    "Daily Posting Queue": {
+      "main": [
+        [
+          {
+            "node": "Extract Content Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Extract Content Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Content Summary": {
+      "main": [
+        [
+          {
+            "node": "Generate Twitter Posts",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Generate LinkedIn Posts",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Generate Facebook Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Twitter Posts": {
+      "main": [
+        [
+          {
+            "node": "Post to Twitter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate LinkedIn Posts": {
+      "main": [
+        [
+          {
+            "node": "Post to LinkedIn",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Facebook Posts": {
+      "main": [
+        [
+          {
+            "node": "Post to Facebook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post to Twitter": {
+      "main": [
+        [
+          {
+            "node": "Save to PostgreSQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post to LinkedIn": {
+      "main": [
+        [
+          {
+            "node": "Save to PostgreSQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post to Facebook": {
+      "main": [
+        [
+          {
+            "node": "Save to PostgreSQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to PostgreSQL": {
+      "main": [
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Engagement Monitor (Every 2h)": {
+      "main": [
+        [
+          {
+            "node": "Monitor Twitter Mentions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Monitor Twitter Mentions": {
+      "main": [
+        [
+          {
+            "node": "Sentiment Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sentiment Analysis": {
+      "main": [
+        [
+          {
+            "node": "Check Negative Sentiment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Negative Sentiment": {
+      "main": [
+        [
+          {
+            "node": "Alert Team",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Mentions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Team": {
+      "main": [
+        [
+          {
+            "node": "Save Mentions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 3,
+  "updatedAt": "2026-01-08T17:52:00.000Z",
+  "versionId": "1"
+}

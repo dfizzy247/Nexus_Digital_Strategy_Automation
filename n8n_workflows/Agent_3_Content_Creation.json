@@ -1,0 +1,710 @@
+{
+  "name": "Agent 3: Content Creation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 10 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-daily",
+      "name": "Daily Content Creation",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "content-creation",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 500],
+      "webhookId": "content-creation-webhook"
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a content strategist. Research and outline a comprehensive content piece. Include: 1) Main angles, 2) Subtopics, 3) Related questions, 4) Unique perspectives. Return as structured JSON."
+            },
+            {
+              "role": "user",
+              "content": "Topic: {{$json.topic}}\nTarget Keyword: {{$json.target_keyword}}\nIndustry: {{$json.client_industry}}\nTarget Audience: {{$json.target_audience}}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.6,
+          "maxTokens": 1500
+        }
+      },
+      "id": "topic-research",
+      "name": "Topic Research",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [450, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "2",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "headerAuth",
+        "requestMethod": "GET",
+        "url": "https://api.semrush.com/analytics/v1/",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "type",
+              "value": "phrase_organic"
+            },
+            {
+              "name": "key",
+              "value": "={{$env.SEMRUSH_API_KEY}}"
+            },
+            {
+              "name": "phrase",
+              "value": "={{$json.target_keyword}}"
+            },
+            {
+              "name": "database",
+              "value": "us"
+            },
+            {
+              "name": "export_columns",
+              "value": "Dn,Ur,Tc,Oc"
+            }
+          ]
+        }
+      },
+      "id": "serp-analysis",
+      "name": "SERP Analysis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a senior content strategist creating detailed content briefs. Generate: title options, meta description, H2/H3 outline, key points, SEO requirements, content goals. Format as JSON."
+            },
+            {
+              "role": "user",
+              "content": "Target Keyword: {{$json.target_keyword}}\nSERP Analysis: {{$json.serp_data}}\nTopic Research: {{$json.research}}\nWord Count: {{$json.word_count || 1500}}\nTone: {{$json.tone || 'professional'}}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.5,
+          "maxTokens": 2000
+        }
+      },
+      "id": "content-brief",
+      "name": "Generate Content Brief",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [850, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "2",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4-turbo",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are an expert content writer specializing in {{$json.client_industry}}. Write engaging, informative, SEO-optimized content. Maintain {{$json.tone}} tone. Use the brief as your guide. Include: engaging intro, well-structured body, clear conclusion with CTA, natural keyword integration."
+            },
+            {
+              "role": "user",
+              "content": "Content Brief:\n{{$json.content_brief}}\n\nWrite the complete article following this brief."
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.7,
+          "maxTokens": 4000
+        }
+      },
+      "id": "content-writing",
+      "name": "AI Content Writing",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [1050, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "2",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// SEO optimization\nconst content = $json.content;\nconst keyword = $json.target_keyword;\nconst brief = $json.brief;\n\n// Calculate keyword density\nconst words = content.toLowerCase().split(/\\s+/);\nconst keywordCount = words.filter(w => w.includes(keyword.toLowerCase())).length;\nconst density = (keywordCount / words.length) * 100;\n\n// Check keyword in first 100 words\nconst first100 = words.slice(0, 100).join(' ');\nconst keywordInIntro = first100.includes(keyword.toLowerCase());\n\n// Calculate readability (simplified Flesch)\nconst sentences = content.split(/[.!?]+/).length;\nconst avgWordsPerSentence = words.length / sentences;\nconst readabilityScore = 206.835 - 1.015 * avgWordsPerSentence;\n\n// SEO score calculation\nlet seoScore = 0;\nif (keywordInIntro) seoScore += 20;\nif (density >= 0.5 && density <= 2.5) seoScore += 20;\nif (words.length >= brief.word_count_target * 0.9) seoScore += 20;\nif (readabilityScore >= 60) seoScore += 20;\nseoScore += 20; // Base score\n\nreturn [{\n  ...$$json,\n  optimized_content: content,\n  keyword_density: density.toFixed(2),\n  readability_score: readabilityScore.toFixed(1),\n  seo_score: seoScore,\n  word_count: words.length,\n  validation: {\n    keyword_in_intro: keywordInIntro,\n    density_ok: density >= 0.5 && density <= 2.5,\n    length_ok: words.length >= brief.word_count_target * 0.9,\n    readability_ok: readabilityScore >= 60\n  }\n}];"
+      },
+      "id": "seo-optimization",
+      "name": "SEO Optimization",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 400]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "create",
+        "modelId": "gpt-4",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Generate SEO-optimized meta data. Create: 1) Title tag (50-60 chars), 2) Meta description (150-160 chars), 3) URL slug, 4) Social media titles for Facebook and Twitter."
+            },
+            {
+              "role": "user",
+              "content": "Content: {{$json.content}}\nTarget Keyword: {{$json.target_keyword}}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.4,
+          "maxTokens": 500
+        }
+      },
+      "id": "meta-generation",
+      "name": "Generate Meta Data",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [1250, 550],
+      "credentials": {
+        "openAiApi": {
+          "id": "2",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "https://api.openai.com/v1/images/generations",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer ={{$env.OPENAI_API_KEY}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "dall-e-3"
+            },
+            {
+              "name": "prompt",
+              "value": "Professional, modern blog header image about {{$json.topic}}. Style: clean, corporate, high-quality. No text."
+            },
+            {
+              "name": "n",
+              "value": "1"
+            },
+            {
+              "name": "size",
+              "value": "1792x1024"
+            },
+            {
+              "name": "quality",
+              "value": "hd"
+            }
+          ]
+        }
+      },
+      "id": "image-generation",
+      "name": "Generate Featured Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1450, 550]
+    },
+    {
+      "parameters": {
+        "authentication": "basicAuth",
+        "requestMethod": "POST",
+        "url": "={{$env.WORDPRESS_URL}}/wp-json/wp/v2/posts",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "title",
+              "value": "={{$json.meta_title}}"
+            },
+            {
+              "name": "content",
+              "value": "={{$json.optimized_content}}"
+            },
+            {
+              "name": "status",
+              "value": "={{$json.publish_immediately ? 'publish' : 'draft'}}"
+            },
+            {
+              "name": "excerpt",
+              "value": "={{$json.meta_description}}"
+            },
+            {
+              "name": "meta",
+              "value": "={{ { '_yoast_wpseo_title': $json.meta_title, '_yoast_wpseo_metadesc': $json.meta_description, '_yoast_wpseo_focuskw': $json.target_keyword } }}"
+            }
+          ]
+        }
+      },
+      "id": "wordpress-publish",
+      "name": "Publish to WordPress",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1650, 400],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "6",
+          "name": "WordPress credentials"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO content_library \n  (client_id, content_id, title, url, content_type, target_keyword, \n   word_count, seo_score, readability_score, publish_date, status, \n   meta_title, meta_description)\nVALUES \n  ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)\nRETURNING *;",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "client_id",
+              "value": "={{$json.client_id}}"
+            },
+            {
+              "name": "content_id",
+              "value": "={{$json.wp_post_id}}"
+            },
+            {
+              "name": "title",
+              "value": "={{$json.meta_title}}"
+            },
+            {
+              "name": "url",
+              "value": "={{$json.wp_post_url}}"
+            },
+            {
+              "name": "content_type",
+              "value": "={{$json.content_type || 'blog'}}"
+            },
+            {
+              "name": "target_keyword",
+              "value": "={{$json.target_keyword}}"
+            },
+            {
+              "name": "word_count",
+              "value": "={{$json.word_count}}"
+            },
+            {
+              "name": "seo_score",
+              "value": "={{$json.seo_score}}"
+            },
+            {
+              "name": "readability_score",
+              "value": "={{$json.readability_score}}"
+            },
+            {
+              "name": "publish_date",
+              "value": "={{$now.toISO()}}"
+            },
+            {
+              "name": "status",
+              "value": "={{$json.publish_immediately ? 'published' : 'draft'}}"
+            },
+            {
+              "name": "meta_title",
+              "value": "={{$json.meta_title}}"
+            },
+            {
+              "name": "meta_description",
+              "value": "={{$json.meta_description}}"
+            }
+          ]
+        }
+      },
+      "id": "save-to-database",
+      "name": "Save to PostgreSQL",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.3,
+      "position": [1850, 400],
+      "credentials": {
+        "postgres": {
+          "id": "3",
+          "name": "PostgreSQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{$json.publish_immediately}}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "check-published",
+      "name": "Check if Published",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2050, 400]
+    },
+    {
+      "parameters": {
+        "channel": "#content-published",
+        "text": "✅ New Content Published!",
+        "blocksUi": {
+          "blocksValues": [
+            {
+              "type": "header",
+              "text": {
+                "type": "plain_text",
+                "text": "{{$json.meta_title}}"
+              }
+            },
+            {
+              "type": "section",
+              "fields": [
+                {
+                  "type": "mrkdwn",
+                  "text": "*Type:* {{$json.content_type}}"
+                },
+                {
+                  "type": "mrkdwn",
+                  "text": "*Word Count:* {{$json.word_count}}"
+                },
+                {
+                  "type": "mrkdwn",
+                  "text": "*SEO Score:* {{$json.seo_score}}/100"
+                },
+                {
+                  "type": "mrkdwn",
+                  "text": "*Keyword:* {{$json.target_keyword}}"
+                }
+              ]
+            },
+            {
+              "type": "actions",
+              "elements": [
+                {
+                  "type": "button",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "View Article"
+                  },
+                  "url": "{{$json.wp_post_url}}"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "id": "slack-notification",
+      "name": "Slack Notification",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.1,
+      "position": [2250, 300],
+      "credentials": {
+        "slackApi": {
+          "id": "5",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "url": "http://localhost:5678/webhook/social-media-management",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "trigger_source",
+              "value": "content_creation"
+            },
+            {
+              "name": "client_id",
+              "value": "={{$json.client_id}}"
+            },
+            {
+              "name": "content_url",
+              "value": "={{$json.wp_post_url}}"
+            },
+            {
+              "name": "content_title",
+              "value": "={{$json.meta_title}}"
+            },
+            {
+              "name": "content_excerpt",
+              "value": "={{$json.meta_description}}"
+            },
+            {
+              "name": "featured_image",
+              "value": "={{$json.featured_image_url}}"
+            },
+            {
+              "name": "action",
+              "value": "create_social_posts"
+            }
+          ]
+        }
+      },
+      "id": "trigger-social-media",
+      "name": "Trigger Social Media Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [2250, 450]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"success\": true, \"content_id\": $json.content_id, \"url\": $json.wp_post_url, \"seo_score\": $json.seo_score, \"status\": $json.status } }}"
+      },
+      "id": "webhook-response",
+      "name": "Webhook Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [2450, 375]
+    }
+  ],
+  "connections": {
+    "Daily Content Creation": {
+      "main": [
+        [
+          {
+            "node": "Topic Research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Topic Research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Topic Research": {
+      "main": [
+        [
+          {
+            "node": "SERP Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SERP Analysis": {
+      "main": [
+        [
+          {
+            "node": "Generate Content Brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Content Brief": {
+      "main": [
+        [
+          {
+            "node": "AI Content Writing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Content Writing": {
+      "main": [
+        [
+          {
+            "node": "SEO Optimization",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Generate Meta Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SEO Optimization": {
+      "main": [
+        [
+          {
+            "node": "Publish to WordPress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Meta Data": {
+      "main": [
+        [
+          {
+            "node": "Generate Featured Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Featured Image": {
+      "main": [
+        [
+          {
+            "node": "Publish to WordPress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish to WordPress": {
+      "main": [
+        [
+          {
+            "node": "Save to PostgreSQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to PostgreSQL": {
+      "main": [
+        [
+          {
+            "node": "Check if Published",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check if Published": {
+      "main": [
+        [
+          {
+            "node": "Slack Notification",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Trigger Social Media Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack Notification": {
+      "main": [
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Social Media Agent": {
+      "main": [
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 2,
+  "updatedAt": "2026-01-08T17:52:00.000Z",
+  "versionId": "1"
+}
